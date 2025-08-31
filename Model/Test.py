@@ -2,6 +2,7 @@ import csv
 import os
 import cv2
 import numpy as np
+import pandas as pd
 import timm
 import torch
 from matplotlib import pyplot as plt
@@ -9,13 +10,13 @@ from torch import nn
 from torch.utils.data import DataLoader
 from torchmetrics import ConfusionMatrix
 from torchmetrics.classification import (BinaryAccuracy, BinaryPrecision, BinaryRecall, BinaryF1Score, BinaryAUROC, BinaryPrecisionRecallCurve)
-from Model.CNN2DModel import SignalImageDataset, get_dataset_lists
+
 import seaborn as sns
 from sklearn.metrics import auc
 
 import torchvision.transforms as transforms
 
-from Model.Dataset.SignalImageDataset import ScalogramImageTransform
+from Model.Dataset.SignalImageDataset import ScalogramImageTransform, SignalImageDataset
 
 precision_recall = BinaryPrecisionRecallCurve()
 f1_score = BinaryF1Score()
@@ -25,16 +26,16 @@ metrics_header = ['model_name', 'loss', 'accuracy', 'precision', 'recall', 'f1-s
 
 num_classes = 1
 def test():
-    model_name = "inception_resnet_v2"
-    model_path = "./Log/Saved/WESAD_Modified_MaxFreq_4_15s_Overlap_0,2_Redefined/inception_resnet_v2_whole/inception_resnet_v2_whole_75.pt"
+    model_name = "mobilenetv3_large_100"
+    model_path = "./Log/FinalSaved/Group3_NewNormalization/15s_MaxFreq2_MinFreq0,2_SCRsparsEDA_NormalizedCWT_Logspace_2,5_1,0_Correctpad_Redefined/mobilenetv3_large_100_whole_100.pt"
 
     init_test_csv(model_name)
-    mean = [0.1549, 0.4140, 0.7705]
-    std = [0.2953, 0.3830, 0.2990]
+    mean = [0.0184, 0.0368, 0.5682]
+    std = [0.1113, 0.1594, 0.1559]
 
     transform = ScalogramImageTransform(224, mean=mean, std=std)
 
-    batch_size = 64
+    batch_size = 128
     test_img_list, test_label_list = get_dataset_lists("./Dataset/test.csv")
     test_set = SignalImageDataset(test_img_list, test_label_list, transform.get_transform())
     test_dataloader = DataLoader(dataset=test_set, batch_size=batch_size, shuffle=True)
@@ -190,5 +191,10 @@ def store_pr_curve(pr_curve, path):
     plt.savefig(path, dpi=300, bbox_inches='tight')
     plt.close()
 
+def get_dataset_lists(csv_path):
+    df = pd.read_csv(csv_path)  # header inferred from first row
+    img_list = df["img"].tolist()
+    label_list = df["label"].astype(int).tolist()
+    return img_list, label_list
 
 test()

@@ -29,11 +29,11 @@ def train_loop(model, model_name, criterion, optimizer, dataloaders, dataset_siz
 
     best_model_wts = copy.deepcopy(model.state_dict())
     best_acc = 0.0
+    best_f1 = 0.0
     best_threshold = 0.5
     thresholds = torch.linspace(0, 1, steps=8)
     pr_curve = BinaryPrecisionRecallCurve(thresholds=thresholds).to(device)
     f1_curve = []
-
     model.to(device)
     print(next(model.parameters()).device)
     if torch.cuda.is_available():
@@ -73,7 +73,7 @@ def train_loop(model, model_name, criterion, optimizer, dataloaders, dataset_siz
 
                 # Compute precision-recall curve and f1-score
                 if phase == 'valid':
-                    pr_curve.update(logits, labels)
+                    pr_curve.update(probs, labels)
 
                 # statistics
                 running_loss += loss.item() * inputs.size(0)
@@ -97,14 +97,15 @@ def train_loop(model, model_name, criterion, optimizer, dataloaders, dataset_siz
                 epoch_best_idx = torch.argmax(f1_curve)
                 epoch_best_f1 = f1_curve[epoch_best_idx].item()
                 epoch_best_threshold = thresholds[epoch_best_idx].item()
+                print(f"Epoch {epoch} best F1: {epoch_best_f1:.4f} at threshold {epoch_best_threshold:.3f}")
 
-                if epoch_acc > best_acc:
-                    best_threshold = epoch_best_threshold
-
-            # Deep copy the best model
-            if phase == 'valid' and epoch_acc > best_acc:
-              best_acc = epoch_acc
-              best_model_wts = copy.deepcopy(model.state_dict())
+                # Deep copy the best model
+                if epoch_best_f1 > best_f1 and epoch > num_epochs/3:
+                  best_f1 = epoch_best_f1
+                  best_threshold = epoch_best_threshold
+                  best_model_wts = copy.deepcopy(model.state_dict())
+                  best_acc = epoch_acc
+                  print(f"New best model by F1 -> F1: {best_f1:.4f}, threshold: {best_threshold:.3f}, val Acc: {best_acc:.4f}")
 
     time_elapsed = time.time() - start_time
     print(f"{model_name} training complete in {time_elapsed // 60:.0f}m {time_elapsed % 60:.0f}s")

@@ -88,4 +88,4 @@ def train_xgboost(k_folds=10):
     return best_model
 
 
-train_random_forest_model()
+train_xgboost()

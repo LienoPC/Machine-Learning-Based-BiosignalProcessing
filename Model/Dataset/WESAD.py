@@ -10,7 +10,7 @@ import scipy.signal
 from scipy.signal import resample_poly, decimate
 
 from Model.DataPreprocess.SpectrogramImages import SignalPreprocess
-
+from tqdm import tqdm
 
 def resample_labels(labels, fs_old, fs_new, label_weights=None):
 
@@ -434,7 +434,6 @@ def build_dataset_spectrogram_chest():
         assert (label == label_saved)
 
 
-
 def build_SCR_dataset():
     dir_list = os.listdir("Data/WESAD/")
     img_list = []
@@ -462,17 +461,10 @@ def build_SCR_dataset():
             assert len(gsr_wrist) == len(labels_resampled)
             labels_window = window_labels(labels_resampled, window_size, stride, label_weights=label_weights)
             labels_list.extend(labels_window)
-            gsr_wrist = 100.0 / (gsr_wrist + eps)
+            #gsr_wrist = 100.0 / (gsr_wrist + eps)
 
-            mean = np.mean(gsr_wrist)
-            std = np.std(gsr_wrist)
 
-            normalized = gsr_wrist - mean/ (std + eps)
-
-            scr_signal = neurokit2.eda_phasic(normalized, fs)
-            scr_signal = np.asarray(scr_signal["EDA_Phasic"])
-
-            img_list.extend(signal_preprocess.entire_signal_to_scalogram_images(scr_signal, epoch_length=window_length, output_folder="Data/WESAD_Dataset", additional_path="Dataset/", overlap=overlap))
+            img_list.extend(signal_preprocess.entire_signal_to_scalogram_images(gsr_wrist, epoch_length=window_length, output_folder="Data/WESAD_Dataset", additional_path="Dataset/", overlap=overlap))
             assert len(img_list) == len(labels_list)
 
 
@@ -538,7 +530,7 @@ def build_SCR_chest_dataset():
             labels_list.extend(labels_window)
             gsr_chest = 100.0 / (gsr_chest + eps)
 
-            scr_signal = neurokit2.eda_phasic(gsr_chest, fs)
+            scr_signal = neurokit2.eda_phasic(gsr_chest, fs, method="cvxEDA")
             scr_signal = np.asarray(scr_signal["EDA_Phasic"])
 
             img_list.extend(signal_preprocess.entire_signal_to_scalogram_images(scr_signal, epoch_length=window_length, output_folder="Data/WESAD_Dataset", additional_path="Dataset/", overlap=overlap))
@@ -616,9 +608,67 @@ def windowing_padding():
                 cv2.imwrite(fname, cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
 
 
-#build_SCR_chest_dataset()
-build_SCR_dataset()
-remove_invalid_labels_from_dataset()
-redefine_invalid_labels_from_dataset()
+def compute_global_vmin_vmax():
+    dir_list = os.listdir("Data/WESAD/")
 
-#windowing_padding()
+    label_weights = {0: 1.0, 1: 1.0, 2: 1.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 1.0, 7: 1.0}
+    rng = np.random.default_rng(0)
+    k_per_epoch = 5000
+
+    window_length = 15
+    fs = 4
+    overlap = 0.2
+    epoch_samples = int(window_length * fs)
+    hop = int(epoch_samples * (1 - overlap))
+    eps = 1e-6
+
+    pmin = 1.0
+    pmax = 99.0
+
+    all_samples = []
+
+
+    for subj in tqdm(dir_list):
+        with open(os.path.join("Data/WESAD/", subj, f"{subj}.pkl"), "rb") as file:
+            data = pickle.load(file, encoding="bytes")
+
+            gsr_wrist = np.concatenate(data[b'signal'][b'wrist'][b'EDA'])
+            signal_preprocess = SignalPreprocess(4)
+
+            total = len(gsr_wrist)
+            n_epochs = int(np.floor((total - epoch_samples) / hop) + 1)
+            if n_epochs <= 0:
+                continue
+
+            for idx in range(n_epochs):
+                start = idx * hop
+                epoch = gsr_wrist[start:start + epoch_samples]
+
+                epoch = signal_preprocess.preprocess_signal(epoch, method="sparsEDA")
+
+                coef = signal_preprocess.epoch_to_scalogram_coef_pywt(epoch)
+
+                mag = np.abs(coef).ravel()
+
+                if mag.size <= k_per_epoch:
+                    subs = mag
+                else:
+                    subs = rng.choice(mag, size=k_per_epoch, replace=False)
+
+                all_samples.append(subs)
+
+    all_concat = np.concatenate(all_samples)
+    vmin_global = float(np.percentile(all_concat, pmin))
+    vmax_global = float(np.percentile(all_concat, pmax))
+
+    print(f"Global {pmin}th percentile (vmin): {vmin_global}")
+    print(f"Global {pmax}th percentile (vmax): {vmax_global}")
+    print(f"Aggregated sample size: {all_concat.size}")
+
+
+compute_global_vmin_vmax()
+
+#build_SCR_dataset()
+#remove_invalid_labels_from_dataset()
+#redefine_invalid_labels_from_dataset()
+

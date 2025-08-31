@@ -172,7 +172,7 @@ class SignalPreprocess():
 
         return coefficients, scales, center_freqs
 
-    def cwt_to_scalogram_image(self, coefficients, times=None, vmin=None, vmax=None, cmap_name='jet', n_colors=128, output_size=(224,224), interpolation=cv2.INTER_LINEAR, epoch_data=None):
+    def cwt_to_scalogram_image(self, coefficients, times=None, vmin=None, vmax=None, cmap_name='jet', n_colors=128, output_size=(224,224), interpolation=cv2.INTER_LINEAR, pmin=1.0, pmax=99.0):
         """
         Convert CWT coefficients into an RGB scalogram image using discrete jet color map (128 colors)
 
@@ -195,9 +195,9 @@ class SignalPreprocess():
             vmin = magnitude.min()
         if vmax is None:
             vmax = magnitude.max()
+
         normalized = np.clip((magnitude - vmin) / (vmax - vmin), 0, 1)
 
-        #self.plot_scalogram(normalized, freqs, np.linspace(0,(len(epoch_data)-1)/self.fs,len(epoch_data), endpoint=True))
         # Compute colormap
         cmap = plt.get_cmap(cmap_name, n_colors)
         rgba_img = cmap(normalized)
@@ -210,7 +210,7 @@ class SignalPreprocess():
 
         return rgb_img
 
-    def epoch_to_scalogram_image_pywt(self, epoch_data, num_scales=32, freq_min=0.5, freq_max=4):
+    def epoch_to_scalogram_coef_pywt(self, epoch_data, num_scales=32, freq_min=0.2, freq_max=2):
         """
         Compute the continuous wavelet transform using PyWavelets methods and creates a scalogram RGB image
         :param epoch_data: 1D Array of input signal
@@ -219,7 +219,7 @@ class SignalPreprocess():
         :param freq_max: Maximum center frequency for the highest scale in Hz
         :return: (DIM, DIM, DIM, 3) array image
         """
-        wavelet = pywt.ContinuousWavelet('cmor2.0-1.0')
+        wavelet = pywt.ContinuousWavelet('cmor2.5-1.0')
         #freqs = np.linspace(freq_min, freq_max, num_scales)
         freqs = np.logspace(np.log10(freq_min), np.log10(freq_max), num_scales)
 
@@ -233,12 +233,45 @@ class SignalPreprocess():
         # Padding data to avoid edge effects when applying CWT
         data_p = np.pad(epoch_data, pad_width=pad_len, mode='symmetric')
         coef_p, freq = pywt.cwt(data_p, scales, sampling_period=1/self.fs, wavelet=wavelet, method='fft')
-        coef = coef_p[:, pad_len: pad_len + pad_len]
 
-        # Scale CWT coefficients
         coef_p /= np.sqrt(scales)[:, None]
 
-        scalogram_image = self.cwt_to_scalogram_image(coef, freq, epoch_data=epoch_data, interpolation=cv2.INTER_LINEAR)
+        # Scale CWT coefficients
+        coef = coef_p[:, pad_len: pad_len + len(epoch_data)]
+
+        return coef
+
+
+    def epoch_to_scalogram_image_pywt(self, epoch_data, num_scales=32, freq_min=0.2, freq_max=2):
+        """
+        Compute the continuous wavelet transform using PyWavelets methods and creates a scalogram RGB image
+        :param epoch_data: 1D Array of input signal
+        :param num_scales: Number of wavelet scales
+        :param freq_min: Minimum center frequency for the lowest scale in Hz
+        :param freq_max: Maximum center frequency for the highest scale in Hz
+        :return: (DIM, DIM, DIM, 3) array image
+        """
+        wavelet = pywt.ContinuousWavelet('cmor2.5-1.0')
+        #freqs = np.linspace(freq_min, freq_max, num_scales)
+        freqs = np.logspace(np.log10(freq_min), np.log10(freq_max), num_scales)
+
+        fc = pywt.central_frequency(wavelet)
+        scales = fc * self.fs / freqs
+
+        max_scale = fc * self.fs / freq_min
+        pad_len = int(np.ceil(4 * max_scale))
+        #pad_len = len(epoch_data)
+
+        # Padding data to avoid edge effects when applying CWT
+        data_p = np.pad(epoch_data, pad_width=pad_len, mode='symmetric')
+        coef_p, freq = pywt.cwt(data_p, scales, sampling_period=1/self.fs, wavelet=wavelet, method='fft')
+
+        coef_p /= np.sqrt(scales)[:, None]
+
+        # Scale CWT coefficients
+        coef = coef_p[:, pad_len: pad_len + len(epoch_data)]
+
+        scalogram_image = self.cwt_to_scalogram_image(coef, freq, vmin=2.6203675202111598e-05, vmax=0.032700444545042506, interpolation=cv2.INTER_LINEAR)
         return scalogram_image
 
     def resample_epoch(self, epoch_data, fs_data):
@@ -277,7 +310,7 @@ class SignalPreprocess():
             res_epoch = resample_poly(final_signal, up=self.fs, down=fs_data)
             return res_epoch
 
-    def preprocess_signal(self, epoch_data):
+    def preprocess_signal(self, epoch_data, method="cvxEDA"):
         """
         Computes the Skin Conductance Response (SCR) of the input GSR signal
         :param epoch_data: 1D Array of input signal
@@ -287,8 +320,13 @@ class SignalPreprocess():
         pad_samples = len(epoch_data)
         padded = np.pad(epoch_data, (pad_samples, pad_samples), mode='reflect')
         # Extract SCR (Skin Conductance Response)
-        scr_signal = nk.eda_phasic(padded, self.fs)
-        scr_signal = np.asarray(scr_signal["EDA_Phasic"])
+        try:
+            scr_signal = nk.eda_phasic(padded, self.fs, method=method)
+            scr_signal = np.asarray(scr_signal["EDA_Phasic"])
+        except IndexError:
+            scr_signal = nk.eda_phasic(padded, self.fs, method="smoothmedian")
+            scr_signal = np.asarray(scr_signal["EDA_Phasic"])
+
         center = scr_signal[pad_samples: pad_samples + len(epoch_data)]
         return center
 
@@ -320,6 +358,7 @@ class SignalPreprocess():
         for idx in range(n_epochs):
             start = idx * hop
             epoch = final_signal[start:start + epoch_samples]
+            epoch = self.preprocess_signal(epoch, method="smoothmedian")
             # Get scalogram image
             image = self.epoch_to_scalogram_image_pywt(epoch)
             # Save on file
@@ -331,6 +370,46 @@ class SignalPreprocess():
         print(f"Saved {n_epochs} scalogram images to '{output_folder}'")
 
         return img_list_path
+
+    def entire_signal_to_vmin_vmax(self, raw_signal, epoch_length=15, overlap=0.5, output_folder='Log/output_scalograms', additional_path='Dataset'):
+        """
+        Creates a folder of scalogram images starting from a raw signal. Used for dataset creation
+        :param raw_signal: a
+        :param epoch_length:
+        :param overlap:
+        :param num_scales:
+        :param f_min:
+        :param f_max:
+        :param w:
+        :param output_size:
+        :return:
+        """
+
+
+        epoch_samples = int(epoch_length * self.fs)
+        hop = int(epoch_samples * (1 - overlap))
+
+        total = len(raw_signal)
+        n_epochs = int(np.floor((total-epoch_samples)/hop) + 1)
+        final_signal = raw_signal
+        pmin_list = []
+        pmax_list = []
+
+
+        # Process each epoch
+        for idx in range(n_epochs):
+            start = idx * hop
+            epoch = final_signal[start:start + epoch_samples]
+            epoch = self.preprocess_signal(epoch, method="cvxEDA")
+
+            coef = self.epoch_to_scalogram_coef_pywt(epoch)
+            mag = np.abs(coef).ravel()
+            if mag.size == 0:
+                continue
+            pmin_list.append(np.percentile(mag, 1.0))
+            pmax_list.append(np.percentile(mag, 99.0))
+
+        return pmin_list, pmax_list
 
     @staticmethod
     def plot_scalogram(coeff, freqs, time_axis):

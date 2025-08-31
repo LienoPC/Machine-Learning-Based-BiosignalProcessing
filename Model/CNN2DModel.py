@@ -19,14 +19,14 @@ from Model.Train.Train import train_loop
 
 # Array of all transfer learning modes to try with the associated learning rates
 transfer_modes = [('whole', 0.0001)]
-models = ['resnet50', 'inception_resnet_v2']
+models = ['mobilenetv3_large_100']
 def main_transfer_learning():
 
     ## Data loading
     img_size = 224 # The network takes 224x224x3
 
-    mean = [0.1549, 0.4140, 0.7705]
-    std = [0.2953, 0.3830, 0.2990]
+    mean = [0.0184, 0.0368, 0.5682]
+    std = [0.1113, 0.1594, 0.1559]
 
     # Load dataset
     train_img_list, train_label_list = get_dataset_lists("./Dataset/train.csv")
@@ -39,7 +39,7 @@ def main_transfer_learning():
     valid_set = SignalImageDataset(valid_img_list, valid_label_list, transform.get_transform())
 
     # Batch size
-    batch_size = 64
+    batch_size = 128
 
     # Compute sampler for class rebalancing
     train_sampler = get_weighted_random_sampler(train_label_list)
@@ -83,14 +83,110 @@ def transfer_learn(model_name, train_loader, valid_loader):
                     head_params.append(p)
                 else:
                     base_params.append(p)
-            param_groups = [{'params': base_params, 'lr': base_lr},{'params': head_params, 'lr': head_lr}]
+            param_groups = [{'params': base_params, 'lr': base_lr}, {'params': head_params, 'lr': head_lr}]
 
-        #summary(model, (3, 224, 224))
+        # summary(model, (3, 224, 224))
+
         criterion = nn.BCEWithLogitsLoss()
-        optimizer = optim.Adam(param_groups, lr=learning_rate)
+        optimizer = optim.Adam(param_groups, lr=learning_rate, betas=(0.9, 0.999))
         lr_decay = lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.1)
 
-        model, best_threshold = train_loop(model, f"{model_name}_{mode[0]}", criterion, optimizer, dataloaders, dataset_sizes, lr_decay=lr_decay, num_epochs=75)
+        model, best_threshold = train_loop(model, f"{model_name}_{mode[0]}", criterion, optimizer, dataloaders,
+                                           dataset_sizes, lr_decay=lr_decay, num_epochs=100)
+        del model
+        del optimizer
+        del lr_decay
+        torch.cuda.empty_cache()
+        gc.collect()
+
+
+
+def transfer_learn_strange(model_name, train_loader, valid_loader):
+    classes = 1
+
+    ## Define model characteristics
+
+    # Choose an existent ImageNet-Trained model to work with
+    base_model = timm.create_model(model_name, pretrained=True, num_classes=classes)
+
+    dataloaders = {'train': train_loader, 'valid': valid_loader}
+    dataset_sizes = {'train': len(train_loader.dataset), 'valid': len(valid_loader.dataset)}
+
+    NO_DECAY = ("bias", "LayerNorm.weight", "LayerNorm.bias", "BatchNorm.weight", "BatchNorm.bias")
+
+    for mode in transfer_modes:
+        learning_rate = 0.001
+
+        model = deepcopy(base_model)
+        model.to('cuda')
+
+        param_groups = [{'params': model.parameters()}]
+        ## Define transfer learning criterion and learning rate scheduler
+        if mode[0] in ('whole', 'last'):
+            learning_rate = mode[1]
+            if mode[0] == 'last':
+                model = freeze_non_fc_layers(model)
+            logical_groups = [("all", list(model.named_parameters()))]
+
+        elif mode[0] == 'differential':
+            base_lr, head_lr = mode[1]
+            base_params, head_params = [], []
+            for n, p in model.named_parameters():
+                if any(k in n for k in ('fc', 'classifier', 'head')):
+                    head_params.append((n, p))
+                else:
+                    base_params.append((n, p))
+            logical_groups = [("base", base_params), ("head", head_params)]
+        else:
+            learning_rate = mode[1]
+            logical_groups = [("all", list(model.named_parameters()))]
+
+        weight_decay = 0.0001
+        param_groups = []
+        for name, named_params in logical_groups:
+            # allow named_params to be list of (name, param) or model.parameters()
+            # ensure we have (n,p) pairs:
+            if len(named_params) > 0 and isinstance(named_params[0], tuple):
+                pairs = named_params
+            else:
+                # convert to named pairs with dummy names if raw params
+                pairs = [(f"{name}_{i}", p) for i, p in enumerate(named_params)]
+
+            decay_params = []
+            no_decay_params = []
+            for n, p in pairs:
+                if not p.requires_grad:
+                    continue
+                if any(nd in n for nd in NO_DECAY):
+                    no_decay_params.append(p)
+                else:
+                    decay_params.append(p)
+
+            # Determine lr for this logical group
+            if mode[0] == 'differential':
+                group_lr = base_lr if name == "base" else head_lr
+            else:
+                group_lr = learning_rate
+
+            if decay_params:
+                param_groups.append({
+                    "params": decay_params,
+                    "lr": group_lr,
+                    "weight_decay": weight_decay
+                })
+            if no_decay_params:
+                param_groups.append({
+                    "params": no_decay_params,
+                    "lr": group_lr,
+                    "weight_decay": 0.0
+                })
+
+
+        criterion = nn.BCEWithLogitsLoss()
+        optimizer = optim.AdamW(param_groups, lr=learning_rate, betas=(0.9, 0.999))
+        lr_decay = lr_scheduler.StepLR(optimizer, step_size=10, gamma=0.1)
+
+        model, best_threshold = train_loop(model, f"{model_name}_{mode[0]}", criterion, optimizer, dataloaders, dataset_sizes, lr_decay=lr_decay, num_epochs=100)
         del model
         del optimizer
         del lr_decay
@@ -155,6 +251,6 @@ def create_dataset_():
     mean, std = SignalImageDataset.compute_mean_std(entire_dataloader)
 
 
-#subdivide_dataset('./Dataset/Data/', 'WESAD_redefined.csv', './Dataset')
-#create_dataset_()
+subdivide_dataset('./Dataset/Data/', 'WESAD_filtered.csv', './Dataset')
+create_dataset_()
 #main_transfer_learning()

@@ -13,7 +13,7 @@ import seaborn as sns
 
 import pandas as pd
 
-csvfile = "./Data/WESAD_redefined.csv"
+csvfile = "./Data/WESAD_filtered.csv"
 model_name = "knn_WESAD_6F"
 feature_names = ["MeanSCR", "MaxSCR", "MinSCR", "RangeSCR", "SkewenessSCR", "KurtosisSCR"]
 
@@ -134,5 +134,5 @@ def train_knn_main():
     save_model(model, model_name)
 
 
-train_knn_main()
+#train_knn_main()
 
