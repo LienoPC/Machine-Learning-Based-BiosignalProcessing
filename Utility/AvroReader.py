@@ -98,5 +98,5 @@ def read_and_plot(file_list, time_start, time_end, path, sampling_rate, filter=T
     return eda
 
 
-#read_avro_directory("C:\\Users\\Prova\\Downloads\\2025-07-31\\0-3YKC61P1NV\\raw_data\\v6\\Subject1", csv_path)
+read_avro_directory("../ExperimentsLog/Empatica/Roberta/v6", csv_path)
 

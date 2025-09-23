@@ -29,6 +29,7 @@ def train_loop(model, model_name, criterion, optimizer, dataloaders, dataset_siz
 
     best_model_wts = copy.deepcopy(model.state_dict())
     best_acc = 0.0
+    best_precision = 0.0
     best_f1 = 0.0
     best_threshold = 0.5
     thresholds = torch.linspace(0, 1, steps=8)
@@ -94,18 +95,40 @@ def train_loop(model, model_name, criterion, optimizer, dataloaders, dataset_siz
                 f1_curve = 2 * precision * recall / (precision + recall + 1e-8)
                 pr_curve.reset()
 
+                if precision.numel() == thresholds.numel() + 1:
+                    precision = precision[:-1]
+                    recall = recall[:-1]
+
+                max_prec_val = precision.max()
+                max_prec_idxs = torch.nonzero(precision == max_prec_val).squeeze(1)
+
                 epoch_best_idx = torch.argmax(f1_curve)
+                '''
+                if max_prec_idxs.numel() > 1:
+                    # gather corresponding recalls and pick argmax
+                    candidate_recalls = recall[max_prec_idxs]
+                    rel_idx = torch.argmax(candidate_recalls)
+                    epoch_best_idx = max_prec_idxs[rel_idx]
+                else:
+                    epoch_best_idx = max_prec_idxs.item() if max_prec_idxs.numel() == 1 else int(torch.argmax(precision))
+
+                '''
+
                 epoch_best_f1 = f1_curve[epoch_best_idx].item()
+                epoch_best_precision = precision[epoch_best_idx].item()
                 epoch_best_threshold = thresholds[epoch_best_idx].item()
                 print(f"Epoch {epoch} best F1: {epoch_best_f1:.4f} at threshold {epoch_best_threshold:.3f}")
+                #print(f"Epoch {epoch} best Precision: {epoch_best_precision:.4f} at threshold {epoch_best_threshold:.3f}")
 
                 # Deep copy the best model
                 if epoch_best_f1 > best_f1 and epoch > num_epochs/3:
                   best_f1 = epoch_best_f1
+                  best_precision = epoch_best_precision
                   best_threshold = epoch_best_threshold
                   best_model_wts = copy.deepcopy(model.state_dict())
                   best_acc = epoch_acc
                   print(f"New best model by F1 -> F1: {best_f1:.4f}, threshold: {best_threshold:.3f}, val Acc: {best_acc:.4f}")
+                  #print(f"New best model by Precision -> Precision: {best_precision:.4f}, threshold: {best_threshold:.3f}, val Acc: {best_acc:.4f}")
 
     time_elapsed = time.time() - start_time
     print(f"{model_name} training complete in {time_elapsed // 60:.0f}m {time_elapsed % 60:.0f}s")

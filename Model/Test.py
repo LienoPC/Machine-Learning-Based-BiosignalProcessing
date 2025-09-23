@@ -26,12 +26,12 @@ metrics_header = ['model_name', 'loss', 'accuracy', 'precision', 'recall', 'f1-s
 
 num_classes = 1
 def test():
-    model_name = "mobilenetv3_large_100"
-    model_path = "./Log/FinalSaved/Group3_NewNormalization/15s_MaxFreq2_MinFreq0,2_SCRsparsEDA_NormalizedCWT_Logspace_2,5_1,0_Correctpad_Redefined/mobilenetv3_large_100_whole_100.pt"
+    model_name = "inception_resnet_v2"
+    model_path = "./Log/FinalSaved/Group4_NewNormalization/augumented_log_sparsEDA/inception_resnet_v2_whole/inception_resnet_v2_whole_100.pt"
 
     init_test_csv(model_name)
-    mean = [0.0184, 0.0368, 0.5682]
-    std = [0.1113, 0.1594, 0.1559]
+    mean = [0.0567, 0.0793, 0.6092]
+    std = [0.1836, 0.2266, 0.2245]
 
     transform = ScalogramImageTransform(224, mean=mean, std=std)
 

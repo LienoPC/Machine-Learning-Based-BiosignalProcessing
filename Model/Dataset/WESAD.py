@@ -439,6 +439,134 @@ def build_SCR_dataset():
     img_list = []
     labels_list = []
 
+    label_weights = {0: 1.0, 1: 1.0, 2: 0.5, 3: 1.0, 4: 1.0, 5: 1.0, 6: 1.0, 7: 1.0}
+
+    window_length = 15
+    fs = 4
+    overlap = 0.2
+    window_size = int(window_length * fs)
+    stride = int(window_size * (1 - overlap))
+    eps = 1e-6
+    for subj in dir_list:
+        with open(os.path.join("Data/WESAD/", subj, f"{subj}.pkl"), "rb") as file:
+            data = pickle.load(file, encoding="bytes")
+
+            gsr_wrist = np.concatenate(data[b'signal'][b'wrist'][b'EDA'])
+            signal_preprocess = SignalPreprocess(4)
+
+            labels = np.array(data[b'label'])
+
+            labels_resampled = resample_labels(labels, 700, 4, label_weights=label_weights)
+
+            assert len(gsr_wrist) == len(labels_resampled)
+            labels_window = window_labels(labels_resampled, window_size, stride, label_weights=label_weights)
+            labels_list.extend(labels_window)
+            #gsr_wrist = 100.0 / (gsr_wrist + eps)
+
+
+            img_list.extend(signal_preprocess.entire_signal_to_scalogram_images(gsr_wrist, epoch_length=window_length, output_folder="Data/WESAD_Dataset", additional_path="Dataset/", overlap=overlap))
+            assert len(img_list) == len(labels_list)
+
+
+    uniq_all, counts_all = np.unique(np.array(labels_list), return_counts=True)
+    print("Accumulated labels_list distribution:")
+    for u, c in zip(uniq_all, counts_all):
+        print(f"  Label {u}: {c} occurrences")
+
+
+
+    with open("Data/WESAD.csv", "w", newline="") as csvfile:
+        writer = csv.writer(csvfile)
+        for img, label in zip(img_list, labels_list):
+            writer.writerow([img, label])
+
+
+    print(f"Img list length: {len(img_list)}")
+    print(f"Labels list length: {len(labels_list)}")
+    # Verify if saved data is correct
+    df = pd.read_csv("Data/WESAD.csv", header=None, names=["img", "label"])
+
+    img_list_saved = df["img"].tolist()
+    label_list_saved = df["label"].astype(int).tolist()
+
+    for img, img_saved in zip(img_list, img_list_saved):
+        assert (img == img_saved)
+
+    for label, label_saved in zip(labels_list, label_list_saved):
+        assert (label == label_saved)
+
+
+def build_augumented_SCR_dataset():
+    dir_list = os.listdir("Data/WESAD/")
+    img_list = []
+    labels_list = []
+
+    label_weights = {0: 1.0, 1: 1.0, 2: 0.5, 3: 1.0, 4: 1.0, 5: 1.0, 6: 1.0, 7: 1.0}
+
+    window_length = 15
+    fs = 4
+    overlap = 0.2
+    window_size = int(window_length * fs)
+    stride = int(window_size * (1 - overlap))
+    eps = 1e-6
+
+    augumentation_number = 2
+    for subj in dir_list:
+        with open(os.path.join("Data/WESAD/", subj, f"{subj}.pkl"), "rb") as file:
+            data = pickle.load(file, encoding="bytes")
+
+            gsr_wrist = np.concatenate(data[b'signal'][b'wrist'][b'EDA'])
+            signal_preprocess = SignalPreprocess(4)
+
+            labels = np.array(data[b'label'])
+
+            labels_resampled = resample_labels(labels, 700, 4, label_weights=label_weights)
+
+            assert len(gsr_wrist) == len(labels_resampled)
+            labels_window = window_labels(labels_resampled, window_size, stride, label_weights=label_weights)
+            #labels_list.extend(labels_window)
+            #gsr_wrist = 100.0 / (gsr_wrist + eps)
+
+
+            img_list.extend(signal_preprocess.entire_signal_to_augumented_scalogram_images(gsr_wrist, epoch_length=window_length, output_folder="Data/WESAD_Dataset", additional_path="Dataset/", overlap=overlap, augumentation_number=augumentation_number))
+            per_epoch_label_block = (1 + augumentation_number)
+            for lbl in labels_window:
+                labels_list.extend([lbl] * per_epoch_label_block)
+            assert len(img_list) == len(labels_list)
+
+
+    uniq_all, counts_all = np.unique(np.array(labels_list), return_counts=True)
+    print("Accumulated labels_list distribution:")
+    for u, c in zip(uniq_all, counts_all):
+        print(f"  Label {u}: {c} occurrences")
+
+
+
+    with open("Data/WESAD.csv", "w", newline="") as csvfile:
+        writer = csv.writer(csvfile)
+        for img, label in zip(img_list, labels_list):
+            writer.writerow([img, label])
+
+
+    print(f"Img list length: {len(img_list)}")
+    print(f"Labels list length: {len(labels_list)}")
+    # Verify if saved data is correct
+    df = pd.read_csv("Data/WESAD.csv", header=None, names=["img", "label"])
+
+    img_list_saved = df["img"].tolist()
+    label_list_saved = df["label"].astype(int).tolist()
+
+    for img, img_saved in zip(img_list, img_list_saved):
+        assert (img == img_saved)
+
+    for label, label_saved in zip(labels_list, label_list_saved):
+        assert (label == label_saved)
+
+def build_dataset_new():
+    dir_list = os.listdir("Data/WESAD/")
+    img_list = []
+    labels_list = []
+
     label_weights = {0: 1.0, 1: 1.0, 2: 1.0, 3: 1.0, 4: 1.0, 5: 1.0, 6: 1.0, 7: 1.0}
 
     window_length = 15
@@ -524,11 +652,9 @@ def build_SCR_chest_dataset():
             labels_resampled = resample_labels(labels, 700, fs, label_weights=label_weights)
 
 
-
             assert len(gsr_chest) == len(labels_resampled)
             labels_window = window_labels(labels_resampled, window_size, stride, label_weights=label_weights)
             labels_list.extend(labels_window)
-            gsr_chest = 100.0 / (gsr_chest + eps)
 
             scr_signal = neurokit2.eda_phasic(gsr_chest, fs, method="cvxEDA")
             scr_signal = np.asarray(scr_signal["EDA_Phasic"])
@@ -622,13 +748,13 @@ def compute_global_vmin_vmax():
     hop = int(epoch_samples * (1 - overlap))
     eps = 1e-6
 
-    pmin = 1.0
-    pmax = 99.0
+    pmin = 2.0
+    pmax = 95.0
 
     all_samples = []
 
 
-    for subj in tqdm(dir_list):
+    for subj in dir_list:
         with open(os.path.join("Data/WESAD/", subj, f"{subj}.pkl"), "rb") as file:
             data = pickle.load(file, encoding="bytes")
 
@@ -639,23 +765,24 @@ def compute_global_vmin_vmax():
             n_epochs = int(np.floor((total - epoch_samples) / hop) + 1)
             if n_epochs <= 0:
                 continue
-
+            print(f"Minvalue: {gsr_wrist.min()}     Maxvalue: {gsr_wrist.max()}")
             for idx in range(n_epochs):
                 start = idx * hop
                 epoch = gsr_wrist[start:start + epoch_samples]
 
-                epoch = signal_preprocess.preprocess_signal(epoch, method="sparsEDA")
+                epoch = signal_preprocess.preprocess_signal(epoch, method="cvxEDA")
 
                 coef = signal_preprocess.epoch_to_scalogram_coef_pywt(epoch)
 
                 mag = np.abs(coef).ravel()
 
-                if mag.size <= k_per_epoch:
-                    subs = mag
-                else:
+                if mag.size >= k_per_epoch:
                     subs = rng.choice(mag, size=k_per_epoch, replace=False)
+                else:
+                    subs = rng.choice(mag, size=k_per_epoch, replace=True)
 
-                all_samples.append(subs)
+                subs_log = np.log1p(subs)
+                all_samples.append(subs_log)
 
     all_concat = np.concatenate(all_samples)
     vmin_global = float(np.percentile(all_concat, pmin))
@@ -663,12 +790,56 @@ def compute_global_vmin_vmax():
 
     print(f"Global {pmin}th percentile (vmin): {vmin_global}")
     print(f"Global {pmax}th percentile (vmax): {vmax_global}")
-    print(f"Aggregated sample size: {all_concat.size}")
 
 
-compute_global_vmin_vmax()
+def compute_global_log1p_mean_var():
+    window_length = 15
+    overlap = 0.2
+    sample_per_epoch = 5000
+    fs = 4
 
-#build_SCR_dataset()
-#remove_invalid_labels_from_dataset()
-#redefine_invalid_labels_from_dataset()
+    rng = np.random.default_rng(0)
+    epoch_samples = int(window_length * fs)
+    hop = int(epoch_samples * (1 - overlap))
+    all_samples = []
+    signal_preprocess = SignalPreprocess(4)
+    dir_list = os.listdir("Data/WESAD/")
+
+    for subj in dir_list:
+
+        with open(os.path.join("Data/WESAD/", subj, f"{subj}.pkl"), "rb") as file:
+            data = pickle.load(file, encoding="bytes")
+
+
+            gsr = np.concatenate(data[b'signal'][b'wrist'][b'EDA'])
+            total = len(gsr)
+            n_epochs = int(np.floor((total-epoch_samples)/hop)+1)
+            if n_epochs <= 0:
+                continue
+
+            for idx in range(n_epochs):
+                start = idx * hop
+                epoch = gsr[start:start+epoch_samples]
+                coef = signal_preprocess.epoch_to_scalogram_coef_pywt(epoch)
+                mag = np.abs(coef).ravel()
+
+                if mag.size >= sample_per_epoch:
+                    subs = rng.choice(mag, size=sample_per_epoch, replace=False)
+                else:
+                    subs = rng.choice(mag, size=sample_per_epoch, replace=True)
+                all_samples.append(np.log1p(subs))
+
+    all_concat = np.concatenate(all_samples)
+
+
+    mu = float(np.mean(all_concat))
+    var = float(np.var(all_concat, ddof=0))
+    print("training log1p mean:", mu, "var:", var, "samples:", all_concat.size)
+
+
+#compute_global_vmin_vmax()
+
+build_augumented_SCR_dataset()
+remove_invalid_labels_from_dataset()
+redefine_invalid_labels_from_dataset()
 

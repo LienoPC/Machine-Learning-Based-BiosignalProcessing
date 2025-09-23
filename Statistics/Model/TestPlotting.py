@@ -41,4 +41,4 @@ def parse_training_data(filename):
     plt.close()
 
 
-parse_training_data('../../Model/Log/Saved/WESAD_MaxFreq_4/densenet121_differential/densenet121_differential.csv')
+parse_training_data('../../Model/Log/FinalSaved/Group4_NewNormalization/sparsEDA_Redefined/mobilenetv3_large_100_whole/mobilenetv3_large_100_whole.csv')
