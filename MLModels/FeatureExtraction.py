@@ -12,15 +12,28 @@ from sklearn.mixture import GaussianMixture
 from sklearn.preprocessing import MinMaxScaler
 
 
+def preprocess_signal(epoch_data, sampling_freq):
+    """
+    Computes the Skin Conductance Response (SCR) of the input GSR signal
+    :param epoch_data: 1D Array of input signal
+    :return: 1D Array of the resampled signal
+    """
+    # Apply padding to remove edge-related problems
+    pad_samples = len(epoch_data)
+    padded = np.pad(epoch_data, (pad_samples, pad_samples), mode='reflect')
+    # Extract SCR (Skin Conductance Response)
+    try:
+        scr_signal = neurokit2.eda_phasic(padded, sampling_freq, method="cvxEDA")
+        scr_signal = np.asarray(scr_signal["EDA_Phasic"])
+    except IndexError:
+        scr_signal = neurokit2.eda_phasic(padded, sampling_freq, method="smoothmedian")
+        scr_signal = np.asarray(scr_signal["EDA_Phasic"])
+    center = scr_signal[pad_samples: pad_samples + len(epoch_data)]
+    return center
+
 def extract_features(epoch_signal, sampling_rate):
 
-    eda_signals, info = neurokit2.eda_process(epoch_signal, sampling_rate=sampling_rate)
-    #neurokit2.eda_plot(eda_signals, info)
-    #plt.show()
-    #epoch_signal = neurokit2.signal_filter(epoch_signal, sampling_rate=sampling_rate, lowcut=0.2, highcut=1.9, method='butterworth', order=1)
-
-    scr_signal = neurokit2.eda_phasic(epoch_signal, sampling_rate)
-    scr_signal = np.asarray(scr_signal["EDA_Phasic"])
+    scr_signal = preprocess_signal(epoch_signal, sampling_rate)
 
     if len(scr_signal) == 0:
         return (0, 0, 0, 0, 0, 0)

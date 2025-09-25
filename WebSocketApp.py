@@ -7,9 +7,10 @@ from multiprocessing import Process
 from contextlib import asynccontextmanager
 import logging
 import httpx
+import matplotlib.pyplot as plt
 import numpy as np
 
-from Utility.ModelTestProcessFunctions import random_prediction_test
+from Utility.ModelTestProcessFunctions import random_prediction_test, dataset_forward_pass_test, embrace_forward_pass_plot
 
 
 # Disables predict endpoint logging
@@ -47,11 +48,11 @@ manager = ConnectionManager()
 data_task: asyncio.Task | None = None
 
 # Create predictor object
-MODEL_NAME = "resnet50"
-CHECKPOINT_PATH = "Model/SavedModels/resnet50_whole_100.pt"
+MODEL_NAME = "inception_resnet_v2"
+CHECKPOINT_PATH = "./Model/SavedModels/Precision/inception_resnet_v2_differential_100.pt"
 DEVICE = "cuda"
 
-KNN_MODEL_PATH = "./MLModels/Saved/knn_WESAD_6F.joblib"
+KNN_MODEL_PATH = "MLModels/SparsEDA_15s/knn/knn_WESAD_6F.joblib"
 RF_MODEL_PATH = "./MLModels/Saved/rf_WESAD_6F.joblib"
 
 # Global parameters
@@ -60,6 +61,7 @@ overlap = 0.2
 predictor = None
 
 shared_slider = None
+
 def create_predictor():
     """
     Creates predictor object. Called once at startup
@@ -67,7 +69,8 @@ def create_predictor():
     """
     global predictor
     if predictor is None:
-        predictor = CNNPredictor(MODEL_NAME, CHECKPOINT_PATH, DEVICE, threshold=True)
+        #predictor = MLPredictor(KNN_MODEL_PATH, 4)
+        predictor = CNNPredictor(MODEL_NAME, CHECKPOINT_PATH, DEVICE, threshold=True, mean=[0.0199, 0.0419, 0.5702], std=[0.1147, 0.1689, 0.1604])
 
 
 
@@ -174,7 +177,12 @@ async def predict(file: UploadFile = File(...)):
         raise HTTPException(status_code=415, detail="Unsupported file type")
     image = await file.read()
     try:
+
         img = Image.open(io.BytesIO(image)).convert("RGB")
+
+        #plt.imshow(img)
+        #plt.show()
+        #plt.pause(2)
     except Exception:
         raise HTTPException(status_code=400, detail="Cannot open image")
 
@@ -321,7 +329,7 @@ async def main():
     server_process.start()
 
     # Wait server to effectively run
-    await wait_for_health("http://127.0.0.1:8000/health", timeout=20.0)
+    await wait_for_health("http://127.0.0.1:8000/health", timeout=30.0)
     threading.Thread(target=start_mock_slider, args=(slider_shared,), daemon=True).start() # TODO: Remove, testing only
     sensor_stream = asyncio.create_task(advertise_service("sensor_stream", "ss", 8000))
 
@@ -329,8 +337,8 @@ async def main():
     #api_token = asyncio.Event()
     #api_task = asyncio.create_task(launch_process(BIOSENSOR_API, api_token))
 
-    #await asyncio.sleep(10)
-    #await random_prediction_test()
+    await asyncio.sleep(10)
+    await embrace_forward_pass_plot()
     # Start user input loop
     try:
         info_unity = get_service_info("unitybiosignal_stream", "ubs", 8000)

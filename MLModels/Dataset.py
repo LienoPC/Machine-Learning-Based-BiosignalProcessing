@@ -48,7 +48,7 @@ def build_dataset():
 
     window_length = 15
     fs = 4
-    overlap = 0
+    overlap = 0.2
     window_size = int(window_length * fs)
     stride = int(window_size * (1 - overlap))
 

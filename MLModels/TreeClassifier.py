@@ -41,7 +41,7 @@ def train_random_forest_model(k_folds=10):
     for name, imp in zip(feature_names, importances):
         print(name, imp)
 
-    test_model(best_model, X_test, y_test, y, "file.txt")
+    test_model(best_model, X_test, y_test, y, "test.txt")
     save_model(best_model, "rf_WESAD_6F")
     return best_model
 
@@ -82,7 +82,7 @@ def train_xgboost(k_folds=10):
     for name, imp in zip(feature_names, importances):
         print(name, imp)
 
-    test_model(best_model, X_test, y_test, y, "file.txt")
+    test_model(best_model, X_test, y_test, y, "test.txt")
 
     save_model(best_model, "xgb_WESAD_6F")
     return best_model

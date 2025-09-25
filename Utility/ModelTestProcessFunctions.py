@@ -1,3 +1,6 @@
+import pandas
+
+import csv
 import os
 import random
 
@@ -6,10 +9,14 @@ import matplotlib.pyplot as plt
 import neurokit2
 import numpy as np
 
-from Model.InnerStreamFunctions import apply_cnn_model, parse_file_no_extract, extract_signals_from_dict, log_to_file
+from Model.InnerStreamFunctions import apply_cnn_model, parse_file_no_extract, extract_signals_from_dict, log_to_file, \
+    apply_ml_models
 from Utility.AvroReader import read_and_plot
 
 from Model.DataPreprocess.SpectrogramImages import SignalPreprocess, plot_signal, plot_signal_nosave
+
+csv_raw_gsr = "EmbraceData/gsr.csv"
+csv_predictions = "EmbraceData/predictions.csv"
 
 def apply_model_mock(mean_value):
     # ELABORATE SIGNAL WINDOW
@@ -25,6 +32,10 @@ def biased_bit(p: float) -> int:
     """
     return 1 if random.random() < p else 0
 
+
+def export_series_csv(series, file):
+    df = pandas.DataFrame(series)
+    df.to_csv(file, index=False)
 
 def scalogram_test():
     epoch_length = 15
@@ -68,6 +79,7 @@ async def dataset_forward_pass_test():
         gsr, _, _, _, _ = extract_signals_from_dict(sensor_data_list)
         gsr = np.asarray(gsr)
 
+        gsr = 1000/gsr
         eda_signals, info = neurokit2.eda_process(gsr, sampling_rate=int(sampling_freq))
         neurokit2.eda_plot(eda_signals, info)
         plt.show()
@@ -78,7 +90,7 @@ async def dataset_forward_pass_test():
         for idx in range(n_epochs):
             start = idx * hop
             epoch = np.asarray(gsr[start:start + epoch_samples])
-            prediction = await apply_cnn_model(epoch, sampling_freq, signal_preprocess, scr=False)
+            prediction = await apply_ml_models(epoch, sampling_freq)
             predictions.append(prediction)
             idx += 1
 
@@ -88,20 +100,21 @@ async def dataset_forward_pass_test():
 
 
 async def embrace_forward_pass_plot():
-    dir_path = "Utility/EmbraceData/AlessandroVisconti/NoStressScenario/"
+    dir_path = "Utility/EmbraceData/AlessandroVisconti/NoStressScenario"
     sampling_freq = 4
 
-    gsr_array = read_and_plot(["Utility/csv/1-1-0_1753974072.avro.csv"],
-                        "2025-07-31 17:17:00.031178", "2025-07-31 17:27:00.715103", dir_path, sampling_freq, False)
+    gsr_array = read_and_plot(["EmbraceData/6/1-1-0_1758703594.avro.csv", "EmbraceData/6/1-1-0_1758705402.avro.csv"],
+                        "2025-09-24 11:10:00.606011", "2025-09-24 11:22:55.709311", dir_path, sampling_freq, False)
 
-    gsr_array = np.asarray(neurokit2.signal_filter(gsr_array, sampling_rate=sampling_freq, lowcut=0.0005, highcut=1.9, method='butterworth', order=2))
+    #gsr_array = np.asarray(neurokit2.signal_filter(gsr_array, sampling_rate=sampling_freq, lowcut=0.0, highcut=1.8, method='butterworth', order=2))
 
     eda_signals, info = neurokit2.eda_process(gsr_array, sampling_rate=sampling_freq)
     neurokit2.eda_plot(eda_signals, info)
+    plt.show()
     neuro_analysis = plt.gcf()
     neuro_analysis.savefig(f"{dir_path}Analysis.png")
     eps = 1e-6
-    gsr_array = 100/(gsr_array + eps)
+    #gsr_array = 100/(gsr_array + eps)
     #gsr_array = resample_poly(gsr_array, up=sampling_freq, down=4)
     epoch_length = 15
     overlap = 0.2
@@ -118,22 +131,27 @@ async def embrace_forward_pass_plot():
         for idx in range(n_epochs):
             start = idx * hop
             epoch = gsr_array[start:start + epoch_samples]
-            prediction = await apply_cnn_model(epoch, sampling_freq, signal_preprocess)
+            prediction = await apply_cnn_model(epoch, sampling_freq, signal_preprocess, scr=True)
+            #prediction = await apply_ml_models(epoch, sampling_freq)
             predictions.append(prediction)
             idx += 1
 
-    #plot_signal_nosave(predictions, title="Predicted value", xlabel="Time Samples", ylabel="Prediction")
+    plot_signal_nosave(predictions, title="Predicted value", xlabel="Time Samples", ylabel="Prediction")
     plot_signal(predictions, os.path.join(dir_path, "Predictions"), title="Predicted value", xlabel="Time Samples", ylabel="Prediction")
+
+    export_series_csv(predictions, csv_predictions)
+    export_series_csv(gsr_array, csv_raw_gsr)
+
 
 
 async def random_prediction_test():
     sampling_freq = 128
-    gsr_array = np.asarray(neurokit2.eda_simulate(400, sampling_rate=sampling_freq, scr_number=7, drift=-0.0001, noise=0.05))
+    gsr_array = np.asarray(neurokit2.eda_simulate(400, sampling_rate=sampling_freq, scr_number=8, drift=-0.0001, noise=0.05))
     eda_signals, info = neurokit2.eda_process(gsr_array, sampling_rate=sampling_freq)
     neurokit2.eda_plot(eda_signals, info)
     plt.show()
     eps = 1e-6
-    gsr_array = 100/(gsr_array + eps)
+    #gsr_array = 100/(gsr_array + eps)
     #gsr_array = neurokit2.eda_clean(gsr_array, sampling_rate=sampling_freq)
     #gsr_array = resample_poly(gsr_array, up=sampling_freq, down=4)
     epoch_length = 15

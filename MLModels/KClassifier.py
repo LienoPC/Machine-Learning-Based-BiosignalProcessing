@@ -71,7 +71,7 @@ def train_knn_model(k_folds=10):
     best_model = grid_search.best_estimator_
 
 
-    test_model(best_model, X_test, y_test, y, "file.txt")
+    test_model(best_model, X_test, y_test, y, "test.txt")
     return best_model
 
 def test_model(model, X_test, y_test, y, file=None):
@@ -134,5 +134,5 @@ def train_knn_main():
     save_model(model, model_name)
 
 
-train_knn_main()
+#train_knn_main()
 

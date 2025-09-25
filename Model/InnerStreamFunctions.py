@@ -230,7 +230,7 @@ def extract_signals_from_dict(sensor_data_list):
     timestamps = []
 
     for sensor_data in sensor_data_list:
-        d = sensor_data
+        d = sensor_data.dict()
         gsr_signal.append(d.get('gsr', None))
         ppg_signal.append(d.get('ppg', None))
         heart_rate_signal.append(d.get('heart_rate', None))
@@ -409,6 +409,7 @@ async def apply_ml_models(signal_window, sampling_freq, data_logger=None):
             raise Exception("Error", resp.status_code, resp.text)
     except Exception as e:
         raise e
+
 
 async def apply_spectrogram_model(signal_window, sampling_freq, signal_preprocess, data_logger=None):
     """

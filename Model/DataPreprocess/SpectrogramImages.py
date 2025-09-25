@@ -195,6 +195,7 @@ class SignalPreprocess():
             vmin = magnitude.min()
         if vmax is None:
             vmax = magnitude.max()
+
         normalized = np.clip((magnitude - vmin) / (vmax - vmin), 0, 1)
 
         #self.plot_scalogram(normalized, freqs, np.linspace(0,(len(epoch_data)-1)/self.fs,len(epoch_data), endpoint=True))
@@ -210,7 +211,51 @@ class SignalPreprocess():
 
         return rgb_img
 
-    def epoch_to_scalogram_image_pywt(self, epoch_data, num_scales=32, freq_min=0.5, freq_max=4):
+
+    def cwt_to_scalogram_log_image(self, coefficients, times=None, vmin=None, vmax=None, cmap_name='jet', n_colors=128, output_size=(224,224), interpolation=cv2.INTER_LINEAR, pmin=1.0, pmax=99.0):
+        """
+        Convert CWT coefficients into an RGB scalogram image using discrete jet color map (128 colors)
+
+        :param coefficients: Complex CWT coefficients, output of signal.cwt; Shape: (n_scales, len(raw_signal))
+        :param freqs: Center frequencies corresponding to each scale
+        :param times: 1D array of time. If none, columns are considered in order
+        :param vmin: Min magnitude value to normalize colormap
+        :param vmax: Max magnitude value to normalize colormap
+        :param cmap_name: Name of the Matplotlib colormap to use ('jet' default)
+        :param n_colors: Number of discrete colors in the map (128 default)
+        :param output_size: Size of the created image
+        :param interpolation: Type of interpolation used for resize
+        :return: The scalogram as an RGB uint8 image
+        """
+
+        magnitude = np.abs(coefficients)
+        x = np.log1p(magnitude)
+        # Normalize to [0,1] value
+        if vmin is None:
+            vmin = x.min()
+        if vmax is None:
+            vmax = x.max()
+
+        den = (vmax - vmin)
+        if den <= 1e-9:
+            den = 1e-9
+
+        normalized = np.clip((x - vmin) / den, 0, 1)
+
+        # Compute colormap
+        cmap = plt.get_cmap(cmap_name, n_colors)
+        rgba_img = cmap(normalized)
+        rgb_img = (rgba_img[..., :3] * 255).astype(np.uint8)
+        rgb_img = np.flipud(rgb_img)
+
+        # Resize
+        if output_size is not None:
+            rgb_img = cv2.resize(rgb_img, output_size, interpolation=interpolation)
+
+        return rgb_img
+
+
+    def epoch_to_scalogram_image_pywt(self, epoch_data, num_scales=32, freq_min=0.08, freq_max=2):
         """
         Compute the continuous wavelet transform using PyWavelets methods and creates a scalogram RGB image
         :param epoch_data: 1D Array of input signal
@@ -233,12 +278,13 @@ class SignalPreprocess():
         # Padding data to avoid edge effects when applying CWT
         data_p = np.pad(epoch_data, pad_width=pad_len, mode='symmetric')
         coef_p, freq = pywt.cwt(data_p, scales, sampling_period=1/self.fs, wavelet=wavelet, method='fft')
-        coef = coef_p[:, pad_len: pad_len + pad_len]
 
         # Scale CWT coefficients
         coef_p /= np.sqrt(scales)[:, None]
 
-        scalogram_image = self.cwt_to_scalogram_image(coef, freq, epoch_data=epoch_data, interpolation=cv2.INTER_LINEAR)
+        coef = coef_p[:, pad_len: pad_len + len(epoch_data)]
+
+        scalogram_image = self.cwt_to_scalogram_image(coef, freq, vmin=2.7868862726090255e-05, vmax=0.04826178671444948, interpolation=cv2.INTER_LINEAR)
         return scalogram_image
 
     def resample_epoch(self, epoch_data, fs_data):
@@ -287,8 +333,12 @@ class SignalPreprocess():
         pad_samples = len(epoch_data)
         padded = np.pad(epoch_data, (pad_samples, pad_samples), mode='reflect')
         # Extract SCR (Skin Conductance Response)
-        scr_signal = nk.eda_phasic(padded, self.fs)
-        scr_signal = np.asarray(scr_signal["EDA_Phasic"])
+        try:
+            scr_signal = nk.eda_phasic(padded, self.fs, method="sparsEDA")
+            scr_signal = np.asarray(scr_signal["EDA_Phasic"])
+        except IndexError:
+            scr_signal = nk.eda_phasic(padded, self.fs, method="smoothmedian")
+            scr_signal = np.asarray(scr_signal["EDA_Phasic"])
         center = scr_signal[pad_samples: pad_samples + len(epoch_data)]
         return center
 
@@ -349,6 +399,27 @@ class SignalPreprocess():
         axs.set_title("Continuous Wavelet Transform (Scaleogram)")
         fig.colorbar(pcm, ax=axs)
         plt.show()
+
+
+def plot_signal(signal, filename, title=None, xlabel='Sample', ylabel='Amplitude'):
+    """
+    Plots a 1D signal and saves the plot as an image file
+
+    :param signal: Iterable of numeric values representing the signal.
+    :param filename: Path (including filename) where the plot image will be saved.
+    :param title: Title of the plot.
+    :param xlabel: Label for the x-axis.
+    :param ylabel: Label for the y-axis.
+    """
+    plt.figure()
+    plt.plot(signal)
+    if title:
+        plt.title(title)
+    plt.xlabel(xlabel)
+    plt.ylabel(ylabel)
+    plt.tight_layout()
+    plt.savefig(filename)
+    plt.close()
 
 
 def plot_signal_nosave(signal, title=None, xlabel='Sample', ylabel='Amplitude'):

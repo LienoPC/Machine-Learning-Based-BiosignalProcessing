@@ -9,6 +9,7 @@ from torchvision import transforms
 from PIL import Image
 import joblib
 
+from MLModels.FeatureExtraction import preprocess_signal
 from Model.Dataset.SignalImageDataset import ScalogramImageTransform
 
 import abc
@@ -84,13 +85,7 @@ class MLPredictor(Predictor):
 
     def extract_features(self, epoch_signal):
 
-        pad_samples = len(epoch_signal)
-        padded = np.pad(epoch_signal, (pad_samples, pad_samples), mode='reflect')
-        # Extract SCR (Skin Conductance Response)
-        scr_signal = neurokit2.eda_phasic(padded, self.sampling_rate)
-        scr_signal = np.asarray(scr_signal["EDA_Phasic"])
-        scr_signal = scr_signal[pad_samples: pad_samples + len(epoch_signal)]
-
+        scr_signal = preprocess_signal(epoch_signal, self.sampling_rate)
         if len(scr_signal) == 0:
             return (0, 0, 0, 0, 0, 0)
 
